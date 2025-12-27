@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>九九乘法快問快答</title>
+<style>
+body {
+    margin: 0;
+    font-family: "Noto Sans TC", Arial, sans-serif;
+    background: #1a1a1a;
+    color: #fff;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+}
+.app {
+    background: #222222;
+    width: 100%;
+    max-width: 380px;
+    padding: 24px;
+    border-radius: 16px;
+    text-align: center;
+    position: relative;
+}
+h1 {
+    margin: 0;
+    font-size: 2rem;
+    color: #ffcc66;
+}
+.question {
+    font-size: 2.6rem;
+    margin: 24px 0;
+}
+.timer {
+    font-size: 2rem;
+    margin-bottom: 12px;
+}
+.score {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+    font-size: 1.6rem;
+    font-weight: bold;
+}
+.answers {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    justify-items: center;
+    margin-bottom: 20px;
+}
+.answers button {
+    width: 100px;
+    height: 80px;
+    font-size: 2rem;
+    border-radius: 16px;
+    border: none;
+    background: #3399ff;
+    color: #ffffff;
+    cursor: pointer;
+    transition: transform 0.1s, background 0.2s;
+}
+.answers button:hover {
+    background: #2673cc;
+    transform: scale(1.05);
+}
+.answers button.correct {
+    background: #66cc66 !important;
+    color: #1a1a1a;
+    font-weight: bold;
+}
+button.start, button.restart {
+    background: #66cc66;
+    color: #1a1a1a;
+    font-size: 2rem;
+    width: 80%;
+    height: 64px;
+    margin-top: 24px;
+    border-radius: 16px;
+    border: none;
+}
+.table-overview {
+    margin-top: 20px;
+}
+.table-overview table {
+    width: 100%;
+    border-collapse: collapse;
+}
+.table-overview th, .table-overview td {
+    border: 1px solid #ffffff;
+    padding: 6px;
+    text-align: center;
+    font-size: 0.9rem;
+}
+</style>
+</head>
+<body>
+<div class="app">
+    <h1>九九乘法</h1>
+    <div class="score" id="score">0</div>
+
+    <button id="startBtn" class="start">開始</button>
+
+    <div id="game" style="display: none;">
+        <div class="question" id="question"></div>
+        <div class="timer" id="timer"></div>
+        <div class="answers" id="answers"></div>
+
+        <button id="restartBtn" class="restart" style="display: none;">
+            再試一次
+        </button>
+
+        <div id="overview" class="table-overview"></div>
+    </div>
+</div>
+
+<script>
+let total = 0;
+const maxQuestions = 10;
+let timeElapsed = 0;
+let timerId = null;
+let questionPool = [];
+let a = 0, b = 0;
+let score = 0;
+let firstTry = true;
+let questionHistory = [];
+
+/* ---------- 初始化題庫 ---------- */
+function initPool() {
+    questionPool = [];
+    questionHistory = [];
+    for (let i = 2; i <= 9; i++) {
+        for (let j = 1; j <= 9; j++) {
+            questionPool.push([i, j]);
+        }
+    }
+}
+
+/* ---------- 數字轉中文 ---------- */
+function numberToChinese(num) {
+    const nums = ["零","一","二","三","四","五","六","七","八","九"];
+    if (num < 10) return nums[num];
+    const t = Math.floor(num / 10);
+    const o = num % 10;
+    return (t === 1 ? "十" : nums[t] + "十") + (o > 0 ? nums[o] : "");
+}
+
+/* ---------- 語音 ---------- */
+function speakQuestion(onEnd) {
+    if (!('speechSynthesis' in window)) { if(onEnd) onEnd(); return; }
+    window.speechSynthesis.cancel();
+    const msg = new SpeechSynthesisUtterance(
+        numberToChinese(a) + numberToChinese(b) + numberToChinese(a*b)
+    );
+    msg.lang = 'zh-TW';
+    msg.rate = 0.9;
+    msg.onend = () => { if(onEnd) onEnd(); };
+    window.speechSynthesis.speak(msg);
+}
+
+/* ---------- 抽題 ---------- */
+function pickQuestion() {
+    const idx = Math.floor(Math.random() * questionPool.length);
+    [a,b] = questionPool.splice(idx,1)[0];
+}
+
+/* ---------- 計分 ---------- */
+function getScoreByTime(seconds) {
+    return Math.max(1, 10 - Math.max(0, seconds - 3));
+}
+
+/* ---------- 計時顯示 ---------- */
+function updateTimer() {
+    const timerEl = document.getElementById("timer");
+    const val = getScoreByTime(timeElapsed);
+    timerEl.textContent = val;
+
+    const colors = ["#88ff88","#ff9955","#ff3333"];
+    if (timeElapsed <= 1)
+        timerEl.style.color = colors[0];
+    else if (timeElapsed <= 2)
+        timerEl.style.color = colors[1];
+    else
+        timerEl.style.color = colors[2];
+}
+
+/* ---------- 產生選項 ---------- */
+function generateAnswers() {
+    const correct = a*b;
+    const container = document.getElementById("answers");
+    container.innerHTML = "";
+    let options = [correct];
+    while (options.length < 6) {
+        const n = Math.random()<0.4 ? a+b : (Math.floor(Math.random()*9)+1)*(Math.floor(Math.random()*9)+1);
+        if (!options.includes(n)) options.push(n);
+    }
+    options.sort((x,y)=>x-y);
+    options.forEach(n=>{
+        const btn = document.createElement("button");
+        btn.textContent = n;
+        btn.onclick = ()=>checkAnswer(n,btn);
+        container.appendChild(btn);
+    });
+}
+
+/* ---------- 禁用選項 ---------- */
+function disableButtons() {
+    document.querySelectorAll("#answers button").forEach(b=>{
+        b.style.pointerEvents='none';
+    });
+}
+
+/* ---------- 更新分數 ---------- */
+function updateScore() {
+    document.getElementById("score").textContent = score;
+}
+
+/* ---------- 答題 ---------- */
+function checkAnswer(ans, btn) {
+    if (btn.style.pointerEvents==='none') return;
+
+    if (ans === a*b) {
+        btn.classList.add("correct");
+        disableButtons();
+        const gained = getScoreByTime(timeElapsed);
+        if (firstTry) score += gained;
+        questionHistory.push({question:`${a} × ${b}`, answer:a*b, score:gained});
+        total++;
+        firstTry = false;
+        updateScore();
+        speakQuestion(()=>newQuestion());
+    } else {
+        score = Math.max(0, score-1);
+        btn.style.visibility="hidden";
+        firstTry = false;
+        updateScore();
+    }
+}
+
+/* ---------- 正向計時 ---------- */
+function countUp() {
+    timeElapsed++;
+    updateTimer();
+}
+
+/* ---------- 新題 ---------- */
+function newQuestion() {
+    if (total >= maxQuestions) { showFinal(); return; }
+    pickQuestion();
+    document.getElementById("question").textContent = `${a} × ${b}`;
+    firstTry = true;
+    timeElapsed = 0;
+    updateTimer();
+    generateAnswers();
+    clearInterval(timerId);
+    timerId = setInterval(countUp,1000);
+}
+
+/* ---------- 完成 ---------- */
+function showFinal() {
+    clearInterval(timerId);
+    document.getElementById("question").textContent = "完成";
+    document.getElementById("answers").innerHTML = "";
+    document.getElementById("timer").textContent = "";
+    document.getElementById("score").textContent = "總分：" + score;
+    document.getElementById("restartBtn").style.display = "block";
+
+    const overview = document.getElementById("overview");
+    let html = "<table><tr><th>題目</th><th>答案</th><th>得分</th></tr>";
+    questionHistory.forEach(q=>{
+        html += `<tr><td>${q.question}</td><td>${q.answer}</td><td>${q.score}</td></tr>`;
+    });
+    html += "</table>";
+    overview.innerHTML = html;
+}
+
+/* ---------- 按鈕事件 ---------- */
+document.getElementById("startBtn").onclick = ()=>{
+    document.getElementById("startBtn").style.display="none";
+    document.getElementById("game").style.display="block";
+    score = 0; total = 0; firstTry = true;
+    initPool();
+    newQuestion();
+};
+
+document.getElementById("restartBtn").onclick = ()=>{
+    document.getElementById("restartBtn").style.display="none";
+    document.getElementById("overview").innerHTML="";
+    score = 0; total = 0; firstTry = true;
+    initPool();
+    newQuestion();
+};
+</script>
+</body>
+</html>
